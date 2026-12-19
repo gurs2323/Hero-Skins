@@ -65,6 +65,8 @@ Put a picture named `background.jpg` (or `.png`) in a style's folder under `BepI
 
 A style can also give the main menu's options (Quickplay, Online, ...) their own lettering and a picture behind the selected one. Add a `"MainMenu"` block to the style's `style.json`, for example `"MainMenu": { "Fonts": ["Impact"], "Italic": true, "Color": "#D9A755", "SelectedColor": "#7A1212", "Banner": "menu-banner.png" }`, and put the banner picture (a PNG with a clear background) in the same folder. The banner's two ends keep their shape and its middle stretches to the length of the word.
 
+More `"MainMenu"` settings: `"Logo": "menu-logo.png"` draws a second logo above the options once a player has joined (the start screen keeps the centred logo), sized and placed with `LogoHeight`, `LogoGap` and `LogoX`; `"Flat": true` draws the options face on instead of turned slightly away as Clone Hero does; `Spacing` sets the letter spacing; `TextScale`, `BannerHeight` and `BannerCap` size the text and the banner.
+
 ### Use your own logo
 
 The cards that say "Guitar Hero 3 Logo" and so on are placeholders. To put your own picture there:

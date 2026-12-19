@@ -1218,7 +1218,7 @@ namespace HeroSkins
 
             if (_logoOurs == null) BuildLogo();
             if (_logoOurs == null) return;
-            if (!_logoOurs.activeSelf) _logoOurs.SetActive(true);
+            if (_logoOurs.activeSelf == _mmLogoShown) _logoOurs.SetActive(!_mmLogoShown);   // the menu's own logo takes over once the options show
             if (_logoVersion != _version) { _logoVersion = _version; ConfigureLogo(_active); }
         }
 
@@ -1531,6 +1531,8 @@ namespace HeroSkins
         Transform _mmRoot;
         RectTransform _mmBanner;
         RawImage[] _mmParts;
+        Quaternion? _mmRootRot;   // the options' own turn, while we hold them face on
+        RawImage _mmLogo; Texture2D _mmLogoTex; string _mmLogoKey; bool _mmLogoShown;
         Texture2D _mmTex; string _mmTexKey;
         bool _mmOn; int _mmVersion = -1; float _mmNextFind;
 
@@ -1540,7 +1542,7 @@ namespace HeroSkins
             var def = _active != null && Plugin.DoText.Value ? _active.MainMenu : null;
             if (_mmRoot == null || !_mmRoot)
             {
-                if (_mmItems.Count > 0 || _mmOn) { _mmItems.Clear(); _mmBoxes.Clear(); _mmOwned.Clear(); _mmBanner = null; _mmParts = null; _mmOn = false; }
+                if (_mmItems.Count > 0 || _mmOn) { _mmItems.Clear(); _mmBoxes.Clear(); _mmOwned.Clear(); _mmBanner = null; _mmParts = null; _mmLogo = null; _mmLogoShown = false; _mmRootRot = null; _mmOn = false; }
                 if (def == null || Time.unscaledTime < _mmNextFind) return;
                 _mmNextFind = Time.unscaledTime + 0.5f;
                 var go = GameObject.Find("Main Canvas/Main Menu/Main Options");
@@ -1552,7 +1554,7 @@ namespace HeroSkins
                     var l = c.GetComponent<TextMeshProUGUI>();
                     if (l != null && c.name == "button_label")
                     {
-                        _mmItems.Add(new MmItem { Label = l, Ink = new Paint { G = l }, Scale = c.localScale, Rot = c.localRotation });
+                        _mmItems.Add(new MmItem { Label = l, Ink = new Paint { G = l }, Scale = c.localScale, Rot = Quaternion.identity });   // level: the game can be mid-animation (tilted) when we first see a label
                         _mmOwned.Add(l.Pointer);
                     }
                     var im = c.GetComponent<Image>();
@@ -1560,8 +1562,20 @@ namespace HeroSkins
                 }
             }
             if (def == null) { if (_mmOn) MainMenuOff(); return; }
-            if (_mmItems.Count == 0 || !_mmRoot.gameObject.activeInHierarchy) return;
+            if (_mmItems.Count == 0 || !_mmRoot.gameObject.activeInHierarchy) 
+            {
+                _mmLogoShown = false;
+                if (_mmBanner != null && _mmBanner && _mmBanner.gameObject.activeSelf) _mmBanner.gameObject.SetActive(false);
+                if (_mmLogo != null && _mmLogo && _mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(false);
+                return;
+            }
             _mmOn = true;
+            if (def.Flat)
+            {
+                _mmRootRot ??= _mmRoot.localRotation;
+                if (_mmRoot.localRotation != Quaternion.identity) _mmRoot.localRotation = Quaternion.identity;
+            }
+            else if (_mmRootRot != null) { _mmRoot.localRotation = _mmRootRot.Value; _mmRootRot = null; }
 
             // The game (and our own button colours) paint the selected option's box differently from the rest;
             // the label next to that box is the selected one.
@@ -1611,6 +1625,8 @@ namespace HeroSkins
             _mmVersion = _version;
             foreach (var b in _mmBoxes) if (b != null && b.enabled == def.HideBoxes) b.enabled = !def.HideBoxes;
 
+            MenuLogo(def);
+
             // the banner
             var tex = MainMenuBanner(_active, def);
             if (tex == null || sel == null) { if (_mmBanner != null && _mmBanner.gameObject.activeSelf) _mmBanner.gameObject.SetActive(false); return; }
@@ -1618,8 +1634,7 @@ namespace HeroSkins
             {
                 var root = new GameObject("GHMS menu banner");
                 _mmBanner = root.AddComponent<RectTransform>();
-                _mmBanner.SetParent(_mmRoot, false);
-                _mmBanner.SetAsFirstSibling();   // drawn before (behind) the labels
+                MmHost(_mmBanner);
                 _mmParts = new RawImage[3];
                 for (int i = 0; i < 3; i++)
                 {
@@ -1639,8 +1654,8 @@ namespace HeroSkins
             float capW = h * tex.width / tex.height * cap;
             float midW = Mathf.Max(8f, textW - capW * 0.28f);
             _mmBanner.position = sel.Label.transform.TransformPoint(tb.center);
-            _mmBanner.localRotation = sel.Label.transform.localRotation;
-            _mmBanner.localScale = Vector3.one;
+            _mmBanner.rotation = sel.Label.transform.rotation;
+            _mmBanner.localScale = MmHostScale(_mmBanner);
             _mmBanner.sizeDelta = new Vector2(midW + 2 * capW, h);
             float[] xs = { -(midW + capW) / 2, 0, (midW + capW) / 2 }, ws = { capW, midW, capW };
             Rect[] uv = { new Rect(0, 0, cap, 1), new Rect(cap, 0, 1 - 2 * cap, 1), new Rect(1 - cap, 0, cap, 1) };
@@ -1690,6 +1705,101 @@ namespace HeroSkins
             }
             foreach (var b in _mmBoxes) if (b != null) b.enabled = true;
             if (_mmBanner != null && _mmBanner) _mmBanner.gameObject.SetActive(false);
+            if (_mmLogo != null && _mmLogo) _mmLogo.gameObject.SetActive(false);
+            _mmLogoShown = false;
+            if (_mmRootRot != null) { if (_mmRoot != null && _mmRoot) _mmRoot.localRotation = _mmRootRot.Value; _mmRootRot = null; }
+        }
+
+        // Our banner and logo live beside the options' own container, just before it (so they draw behind the options).
+        // Inside it they would shift the game's own children, which it addresses by position.
+        [HideFromIl2Cpp]
+        void MmHost(RectTransform r)
+        {
+            var parent = _mmRoot.parent ?? _mmRoot;
+            r.SetParent(parent, false);
+            if (parent != _mmRoot) r.SetSiblingIndex(_mmRoot.GetSiblingIndex()); else r.SetAsFirstSibling();
+        }
+
+        // The scale that makes one unit of ours the same size as one unit inside the options' container.
+        [HideFromIl2Cpp]
+        Vector3 MmHostScale(RectTransform r)
+        {
+            var p = r.parent != null ? r.parent.lossyScale : Vector3.one;
+            var w = _mmRoot.lossyScale;
+            return new Vector3(p.x != 0 ? w.x / p.x : 1f, p.y != 0 ? w.y / p.y : 1f, 1f);
+        }
+
+        // The second logo: above the top option, only while the options show.
+        [HideFromIl2Cpp]
+        void MenuLogo(MainMenuDef def)
+        {
+            try
+            {
+                Texture2D tex = null;
+                if (!string.IsNullOrEmpty(def.Logo) && _active?.Folder != null && Plugin.DoLogo.Value)
+                {
+                    var path = Path.Combine(_active.Folder, def.Logo);
+                    if (File.Exists(path))
+                    {
+                        var key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+                        if (key != _mmLogoKey)
+                        {
+                            _mmLogoKey = key; _mmLogoTex = null;
+                            var t = new Texture2D(2, 2, TextureFormat.RGBA32, true);
+                            if (ImageConversion.LoadImage(t, File.ReadAllBytes(path), true))
+                            {
+                                t.name = "GHMS menu logo"; t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Trilinear; t.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                                _mmLogoTex = t;
+                                Plugin.L.LogInfo($"Using {path}");
+                            }
+                        }
+                        tex = _mmLogoTex;
+                    }
+                }
+                MmItem top = null;
+                if (tex != null)
+                    foreach (var it in _mmItems)
+                    {
+                        if (it.Label == null || !it.Label.gameObject.activeInHierarchy || it.Label.color.a < 0.05f) continue;
+                        if (top == null || it.Label.transform.position.y > top.Label.transform.position.y) top = it;
+                    }
+                var tb = top != null ? top.Label.textBounds : default;
+                // Before a player joins the options wait off the left edge of the screen: no menu yet, so no menu logo.
+                if (top != null && tb.size.x > 1f)
+                {
+                    var canvas = top.Label.canvas != null ? top.Label.canvas.rootCanvas : null;
+                    var crt = canvas != null ? canvas.GetComponent<RectTransform>() : null;
+                    if (crt != null)
+                    {
+                        var left = crt.InverseTransformPoint(top.Label.transform.TransformPoint(new Vector3(tb.min.x, tb.center.y, 0)));
+                        if (left.x < crt.rect.xMin || left.x > crt.rect.xMax) top = null;
+                    }
+                }
+                if (top == null || tb.size.x <= 1f)
+                {
+                    if (_mmLogo != null && _mmLogo && _mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(false);
+                    _mmLogoShown = false;
+                    return;
+                }
+                if (_mmLogo == null || !_mmLogo)
+                {
+                    var go = new GameObject("GHMS menu logo");
+                    var r = go.AddComponent<RectTransform>();
+                    MmHost(r);
+                    r.pivot = Vector2.zero;
+                    _mmLogo = go.AddComponent<RawImage>();
+                    _mmLogo.raycastTarget = false;
+                }
+                if (!_mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(true);
+                if (_mmLogo.texture != tex) _mmLogo.texture = tex;
+                float line = tb.size.y * top.Scale.x, h = line * Mathf.Clamp(def.LogoHeight, 0.5f, 8f);
+                var rt = _mmLogo.rectTransform;
+                rt.sizeDelta = new Vector2(h * tex.width / Mathf.Max(1, tex.height), h);
+                rt.position = top.Label.transform.TransformPoint(new Vector3(tb.min.x + def.LogoX * tb.size.y, tb.max.y + def.LogoGap * tb.size.y, 0));
+                rt.rotation = _mmRoot.rotation; rt.localScale = MmHostScale(rt);
+                _mmLogoShown = true;
+            }
+            catch (Exception e) { Plugin.L.LogWarning($"Menu logo failed: {e.Message}"); _mmLogoShown = false; }
         }
 
         // ---- menus & text ------------------------------------------------------
@@ -1814,7 +1924,7 @@ namespace HeroSkins
             bool ownCase = isList && ((s.List?.Page == "torn" && t.name == "songSelect_Text") || s.List?.Page == "rb");
             if (td.Uppercase && !ownCase) st |= FontStyles.UpperCase;   // notebook titles and Rock Band names keep their own case   // notebook: titles in their own case
             t.fontStyle = st;
-            t.characterSpacing = o.Spacing + (isList || mm != null ? 0 : td.Spacing);
+            t.characterSpacing = mm?.Spacing ?? o.Spacing + (isList || mm != null ? 0 : td.Spacing);
 
             if (recolor && IsNeutral(o.Color))
             {

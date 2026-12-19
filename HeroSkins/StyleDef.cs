@@ -253,6 +253,14 @@ namespace HeroSkins
         public float BannerCap = 0.21f;
         /// <summary>Banner height compared with the letters' height.</summary>
         public float BannerHeight = 1.9f;
+        /// <summary>A second logo picture drawn above the options once the menu shows (the centred logo then hides). Empty = none.</summary>
+        public string Logo = "";
+        /// <summary>The game draws the options turned slightly away, in perspective (the top one looks tilted). true = face on.</summary>
+        public bool Flat = false;
+        /// <summary>Its height, the gap under it and its shift sideways, all in heights of an option's text.</summary>
+        public float LogoHeight = 2.5f, LogoGap = 0.6f, LogoX = -0.5f;
+        /// <summary>Letter spacing of the options; leave out to keep the game's own.</summary>
+        public float? Spacing { get; set; }
     }
 
     /// <summary>
