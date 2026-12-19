@@ -142,6 +142,7 @@ namespace HeroSkins
                 }
                 catch (Exception e) { Plugin.L.LogError($"Notebook setlist failed (off until restart): {e}"); _decorBroken = true; }
             try { UpdateButtons(); } catch (Exception e) { Plugin.L.LogWarning($"Button styling failed: {e.Message}"); _btns.Clear(); }
+            try { UpdateMainMenu(); } catch (Exception e) { Plugin.L.LogWarning($"Main menu styling failed: {e.Message}"); _mmRoot = null; _mmItems.Clear(); }
             try { UpdatePause(); } catch (Exception e) { Plugin.L.LogWarning($"Pause menu styling failed: {e.Message}"); _pause = null; }
             if (_active == null || !Plugin.DoBackground.Value) return;
             for (int i = _backgrounds.Count - 1; i >= 0; i--)
@@ -969,7 +970,7 @@ namespace HeroSkins
 
                 foreach (var l in b.Labels)
                 {
-                    if (l.G == null) continue;
+                    if (l.G == null || (_mmOn && _mmOwned.Contains(l.G.Pointer))) continue;
                     var lc = l.G.color;
                     if (!l.HasWritten || !Same(lc, l.Written)) l.Stock = lc;
                     var lw = !texts ? l.Stock : b.Kind == RowKind.Selected ? _cSelText : _cMenuText;
@@ -1483,6 +1484,179 @@ namespace HeroSkins
         [HideFromIl2Cpp]
         static string PathOf(Transform t) { var s = t.name; for (var p = t.parent; p != null; p = p.parent) s = p.name + "/" + s; return s; }
 
+        // ---- main menu options in their own look ----------------------------------------------
+        // "Main Canvas/Main Menu/Main Options" holds a box (rounded_box) and a label (button_label) per option. The
+        // game recolours the selected one's label; that is how we know which is selected. With a style's MainMenu
+        // set: boxes hidden, labels in its two colours, the selected one bigger and leaning, with a banner picture
+        // behind it whose ends keep their shape while the middle stretches to the word.
+        class MmItem { public TextMeshProUGUI Label; public Paint Ink; public float Size; public bool Auto; public Vector3 Scale; public Quaternion Rot; public float Outline; }
+        readonly List<MmItem> _mmItems = new();
+        readonly List<Image> _mmBoxes = new();
+        readonly HashSet<IntPtr> _mmOwned = new();
+        Transform _mmRoot;
+        RectTransform _mmBanner;
+        RawImage[] _mmParts;
+        Texture2D _mmTex; string _mmTexKey;
+        bool _mmOn; int _mmVersion = -1; float _mmNextFind;
+
+        [HideFromIl2Cpp]
+        void UpdateMainMenu()
+        {
+            var def = _active != null && Plugin.DoText.Value ? _active.MainMenu : null;
+            if (_mmRoot == null || !_mmRoot)
+            {
+                if (_mmItems.Count > 0 || _mmOn) { _mmItems.Clear(); _mmBoxes.Clear(); _mmOwned.Clear(); _mmBanner = null; _mmParts = null; _mmOn = false; }
+                if (def == null || Time.unscaledTime < _mmNextFind) return;
+                _mmNextFind = Time.unscaledTime + 0.5f;
+                var go = GameObject.Find("Main Canvas/Main Menu/Main Options");
+                if (go == null) return;
+                _mmRoot = go.transform;
+                for (int i = 0; i < _mmRoot.childCount; i++)
+                {
+                    var c = _mmRoot.GetChild(i);
+                    var l = c.GetComponent<TextMeshProUGUI>();
+                    if (l != null && c.name == "button_label")
+                    {
+                        _mmItems.Add(new MmItem { Label = l, Ink = new Paint { G = l }, Scale = c.localScale, Rot = c.localRotation });
+                        _mmOwned.Add(l.Pointer);
+                    }
+                    var im = c.GetComponent<Image>();
+                    if (im != null && c.name == "rounded_box") _mmBoxes.Add(im);
+                }
+            }
+            if (def == null) { if (_mmOn) MainMenuOff(); return; }
+            if (_mmItems.Count == 0 || !_mmRoot.gameObject.activeInHierarchy) return;
+            _mmOn = true;
+
+            // The game (and our own button colours) paint the selected option's box differently from the rest;
+            // the label next to that box is the selected one.
+            MmItem sel = null;
+            Image selBox = null;
+            foreach (var bx in _mmBoxes)
+            {
+                if (bx == null || !bx.gameObject.activeInHierarchy) continue;
+                int same = 0, shown = 0;
+                foreach (var o in _mmBoxes)
+                    if (o != null && o.gameObject.activeInHierarchy) { shown++; if (Same(o.color, bx.color)) same++; }
+                if (shown > 1 && same == 1) { selBox = bx; break; }
+            }
+            if (selBox != null)
+            {
+                float best = float.MaxValue, y = selBox.transform.position.y;
+                foreach (var it in _mmItems)
+                {
+                    if (it.Label == null || !it.Label.gameObject.activeInHierarchy) continue;
+                    float d = Math.Abs(it.Label.transform.position.y - y);
+                    if (d < best) { best = d; sel = it; }
+                }
+            }
+
+            var ink = StyleDef.ParseColor(def.Color, Color.white);
+            var selInk = StyleDef.ParseColor(def.SelectedColor, Color.black);
+            foreach (var it in _mmItems)
+            {
+                if (it.Label == null) continue;
+                bool on = it == sel;
+                var want = on ? selInk : ink; want.a = it.Label.color.a;
+                if (!Same(it.Label.color, want)) it.Label.color = want;
+                if (it.Size <= 0) { it.Size = it.Label.fontSize; it.Auto = it.Label.enableAutoSizing; }
+                float size = it.Size * Mathf.Clamp(def.TextScale, 0.5f, 3f);
+                if (it.Label.enableAutoSizing) it.Label.enableAutoSizing = false;
+                if (Math.Abs(it.Label.fontSize - size) > 0.01f) it.Label.fontSize = size;
+                if (it.Label.enableWordWrapping) it.Label.enableWordWrapping = false;
+                if (it.Label.overflowMode != TextOverflowModes.Overflow) it.Label.overflowMode = TextOverflowModes.Overflow;
+                var tr = it.Label.transform;
+                var scale = on ? it.Scale * Mathf.Max(0.5f, def.SelectedScale) : it.Scale;
+                if (tr.localScale != scale) tr.localScale = scale;
+                var rot = on ? it.Rot * Quaternion.Euler(0, 0, def.Tilt) : it.Rot;
+                if (tr.localRotation != rot) tr.localRotation = rot;
+                float outline = on ? def.SelectedOutlineWidth : def.OutlineWidth;
+                if (Math.Abs(it.Outline - outline) > 0.001f || _mmVersion != _version) { it.Label.outlineWidth = outline; it.Outline = outline; }
+            }
+            _mmVersion = _version;
+            foreach (var b in _mmBoxes) if (b != null && b.enabled == def.HideBoxes) b.enabled = !def.HideBoxes;
+
+            // the banner
+            var tex = MainMenuBanner(_active, def);
+            if (tex == null || sel == null) { if (_mmBanner != null && _mmBanner.gameObject.activeSelf) _mmBanner.gameObject.SetActive(false); return; }
+            if (_mmBanner == null || !_mmBanner)
+            {
+                var root = new GameObject("GHMS menu banner");
+                _mmBanner = root.AddComponent<RectTransform>();
+                _mmBanner.SetParent(_mmRoot, false);
+                _mmBanner.SetAsFirstSibling();   // drawn before (behind) the labels
+                _mmParts = new RawImage[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    var p = new GameObject("part " + i);
+                    var r = p.AddComponent<RectTransform>();
+                    r.SetParent(_mmBanner, false);
+                    _mmParts[i] = p.AddComponent<RawImage>();
+                    _mmParts[i].raycastTarget = false;
+                }
+            }
+            if (!_mmBanner.gameObject.activeSelf) _mmBanner.gameObject.SetActive(true);
+            var tb = sel.Label.textBounds;
+            if (tb.size.x <= 1f) { _mmBanner.gameObject.SetActive(false); return; }
+            float k = sel.Label.transform.localScale.x;
+            float textW = tb.size.x * k, h = tb.size.y * k * def.BannerHeight;
+            float cap = Mathf.Clamp(def.BannerCap, 0.02f, 0.45f);
+            float capW = h * tex.width / tex.height * cap;
+            float midW = Mathf.Max(8f, textW - capW * 0.28f);
+            _mmBanner.position = sel.Label.transform.TransformPoint(tb.center);
+            _mmBanner.localRotation = sel.Label.transform.localRotation;
+            _mmBanner.localScale = Vector3.one;
+            _mmBanner.sizeDelta = new Vector2(midW + 2 * capW, h);
+            float[] xs = { -(midW + capW) / 2, 0, (midW + capW) / 2 }, ws = { capW, midW, capW };
+            Rect[] uv = { new Rect(0, 0, cap, 1), new Rect(cap, 0, 1 - 2 * cap, 1), new Rect(1 - cap, 0, cap, 1) };
+            for (int i = 0; i < 3; i++)
+            {
+                var p = _mmParts[i];
+                if (p.texture != tex) p.texture = tex;
+                p.uvRect = uv[i];
+                p.rectTransform.sizeDelta = new Vector2(ws[i] + (i == 1 ? 1f : 0f), h);   // the middle overlaps a hair, so no seams
+                p.rectTransform.anchoredPosition = new Vector2(xs[i], 0);
+            }
+        }
+
+        [HideFromIl2Cpp]
+        Texture2D MainMenuBanner(StyleDef s, MainMenuDef def)
+        {
+            if (string.IsNullOrEmpty(def.Banner) || s.Folder == null) return null;
+            var path = Path.Combine(s.Folder, def.Banner);
+            if (!File.Exists(path)) return null;
+            var key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+            if (key == _mmTexKey) return _mmTex;
+            _mmTexKey = key; _mmTex = null;
+            try
+            {
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!ImageConversion.LoadImage(tex, File.ReadAllBytes(path), true)) return null;
+                tex.name = "GHMS menu banner"; tex.wrapMode = TextureWrapMode.Clamp; tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                _mmTex = tex;
+                Plugin.L.LogInfo($"Using {path}");
+            }
+            catch (Exception e) { Plugin.L.LogWarning($"Couldn't load {path}: {e.Message}"); }
+            return _mmTex;
+        }
+
+        /// <summary>Hands the main menu's options back as the game drew them.</summary>
+        [HideFromIl2Cpp]
+        void MainMenuOff()
+        {
+            _mmOn = false;
+            foreach (var it in _mmItems)
+            {
+                if (it.Label == null) continue;
+                if (it.Size > 0) { it.Label.fontSize = it.Size; it.Label.enableAutoSizing = it.Auto; }
+                it.Label.transform.localScale = it.Scale;
+                it.Label.transform.localRotation = it.Rot;
+                it.Outline = -1;
+            }
+            foreach (var b in _mmBoxes) if (b != null) b.enabled = true;
+            if (_mmBanner != null && _mmBanner) _mmBanner.gameObject.SetActive(false);
+        }
+
         // ---- menus & text ------------------------------------------------------
         [HideFromIl2Cpp]void ApplyMenu(BaseMenu menu)
         {
@@ -1584,13 +1758,14 @@ namespace HeroSkins
             if (s == null || !Plugin.DoText.Value) return;
 
             var td = s.Text;
+            var mm = s.MainMenu != null && t.name == "button_label" && t.transform.parent != null && t.transform.parent.name == "Main Options" ? s.MainMenu : null;
             if (isList) recolor = false;   // list rows are recoloured every frame (UpdateSongList)
             if (Plugin.DoFonts.Value)
             {
                 var lf = s.List?.Fonts != null && s.List.Fonts.Count > 0 ? s.List.Fonts : td.ListFonts;
                 var af = s.List?.ArtistFonts;
                 if (isList && af != null && af.Count > 0 && t.name == "songArtist_Text") lf = af;   // artist + section titles
-                var fa = GetFont(isList && lf != null && lf.Count > 0 ? lf : td.Fonts, o.Font);
+                var fa = GetFont(mm != null && mm.Fonts != null && mm.Fonts.Count > 0 ? mm.Fonts : isList && lf != null && lf.Count > 0 ? lf : td.Fonts, o.Font);
                 if (fa != null) { _fontTargets[t.Pointer] = new FontTarget { Text = t, Font = fa, Orig = o.Font }; ReassertFonts(); }
             }
 
@@ -1598,13 +1773,13 @@ namespace HeroSkins
             if (!isList)
             {
                 if (td.Bold) st |= FontStyles.Bold;
-                if (td.Italic) st |= FontStyles.Italic;
+                if (td.Italic || (mm != null && mm.Italic)) st |= FontStyles.Italic;
             }
             else st |= o.Style & FontStyles.Bold;
             bool ownCase = isList && ((s.List?.Page == "torn" && t.name == "songSelect_Text") || s.List?.Page == "rb");
             if (td.Uppercase && !ownCase) st |= FontStyles.UpperCase;   // notebook titles and Rock Band names keep their own case   // notebook: titles in their own case
             t.fontStyle = st;
-            t.characterSpacing = o.Spacing + (isList ? 0 : td.Spacing);
+            t.characterSpacing = o.Spacing + (isList || mm != null ? 0 : td.Spacing);
 
             if (recolor && IsNeutral(o.Color))
             {
@@ -1615,10 +1790,15 @@ namespace HeroSkins
 
             var shadow = StyleDef.ParseColor(td.ShadowColor, Color.clear);
             if (isList && HasPage(s)) { }   // ink on paper: no outline or drop shadow
-            else if (td.OutlineWidth > 0 || shadow.a > 0)
+            else if (td.OutlineWidth > 0 || shadow.a > 0 || mm != null)
             {
                 var m = t.fontMaterial; // per-text material instance
-                if (td.OutlineWidth > 0)
+                if (mm != null)
+                {
+                    t.outlineWidth = mm.OutlineWidth;
+                    t.outlineColor = (Color32)StyleDef.ParseColor(mm.OutlineColor, Color.black);
+                }
+                else if (td.OutlineWidth > 0)
                 {
                     t.outlineWidth = isList ? td.OutlineWidth * 0.5f : td.OutlineWidth;
                     t.outlineColor = (Color32)StyleDef.ParseColor(td.OutlineColor, Color.black);

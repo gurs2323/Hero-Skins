@@ -55,6 +55,12 @@ To change a style, open **Styles** in Studio, pick one, edit its colours or font
 
 ![The Styles page in Studio](docs/images/styles.png)
 
+### Your own background and main menu look
+
+Put a picture named `background.jpg` (or `.png`) in a style's folder under `BepInEx\plugins\HeroSkins\Styles` and that style uses it behind every menu instead of its painted background.
+
+A style can also give the main menu's options (Quickplay, Online, ...) their own lettering and a picture behind the selected one. Add a `"MainMenu"` block to the style's `style.json`, for example `"MainMenu": { "Fonts": ["Impact"], "Italic": true, "Color": "#D9A755", "SelectedColor": "#7A1212", "Banner": "menu-banner.png" }`, and put the banner picture (a PNG with a clear background) in the same folder. The banner's two ends keep their shape and its middle stretches to the length of the word.
+
 ### Use your own logo
 
 The cards that say "Guitar Hero 3 Logo" and so on are placeholders. To put your own picture there:

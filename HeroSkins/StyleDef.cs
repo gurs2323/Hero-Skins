@@ -224,6 +224,38 @@ namespace HeroSkins
     }
 
     /// <summary>
+    /// The main menu's option list in its own lettering, with a picture (a strip of torn paper, a plaque...) behind
+    /// the selected option instead of Clone Hero's boxes.
+    /// </summary>
+    public class MainMenuDef
+    {
+        /// <summary>Font names in order of preference (Windows fonts or files in the style folder). Empty = the style's menu font.</summary>
+        public List<string> Fonts = new();
+        public bool Italic = true;
+        /// <summary>Letter size compared with Clone Hero's own.</summary>
+        public float TextScale = 1.35f;
+        public string Color = "#D9A755";
+        public string SelectedColor = "#7A1212";
+        public float OutlineWidth = 0.3f;
+        public string OutlineColor = "#000000";
+        /// <summary>The selected option's outline; 0 = none (dark letters on a light banner read better without).</summary>
+        public float SelectedOutlineWidth = 0f;
+        /// <summary>How much bigger the selected option is drawn.</summary>
+        public float SelectedScale = 1.12f;
+        /// <summary>Degrees the selected option and its banner lean, counter-clockwise.</summary>
+        public float Tilt = 1.5f;
+        /// <summary>Hide the box Clone Hero draws behind each option.</summary>
+        public bool HideBoxes = true;
+        /// <summary>Picture in the style folder drawn behind the selected option. Its ends keep their shape and the
+        /// middle stretches to the option's length. Missing file = no banner.</summary>
+        public string Banner = "menu-banner.png";
+        /// <summary>How much of the picture's width each end takes (the part that must not stretch).</summary>
+        public float BannerCap = 0.21f;
+        /// <summary>Banner height compared with the letters' height.</summary>
+        public float BannerHeight = 1.9f;
+    }
+
+    /// <summary>
     /// Replaces the Clone Hero logo on the main menu. If the style folder has logo.png that image is used;
     /// otherwise an original typographic wordmark is drawn from these settings (TMP rich text allowed).
     /// </summary>
@@ -277,6 +309,8 @@ namespace HeroSkins
         public string Accent = "#FFFFFF";
         public LogoDef Logo = new();
         public ListDef List = new();
+        /// <summary>Its own look for the main menu's options (Quickplay, Online, ...). null = like every other menu.</summary>
+        public MainMenuDef MainMenu;
         /// <summary>GHLarp theme folder (ghlarp/themes/&lt;name&gt;) to use with this style. Empty = leave GHLarp as it is.</summary>
         public string GHLarpTheme;
         /// <summary>Set by Hero Skins Studio when the user picks a theme: keep GHLarpTheme exactly as written
