@@ -255,6 +255,8 @@ namespace HeroSkins
         public float BannerHeight = 1.9f;
         /// <summary>A second logo picture drawn above the options once the menu shows (the centred logo then hides). Empty = none.</summary>
         public string Logo = "";
+        /// <summary>"right" lines the options up on their right edge (GH Live); anything else keeps the game's own.</summary>
+        public string Align = "";
         /// <summary>The game draws the options turned slightly away, in perspective (the top one looks tilted). true = face on.</summary>
         public bool Flat = false;
         /// <summary>Its height, the gap under it and its shift sideways, all in heights of an option's text.</summary>

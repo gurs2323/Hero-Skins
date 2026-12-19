@@ -1524,7 +1524,7 @@ namespace HeroSkins
         // game recolours the selected one's label; that is how we know which is selected. With a style's MainMenu
         // set: boxes hidden, labels in its two colours, the selected one bigger and leaning, with a banner picture
         // behind it whose ends keep their shape while the middle stretches to the word.
-        class MmItem { public TextMeshProUGUI Label; public Paint Ink; public float Size; public bool Auto; public Vector3 Scale; public Quaternion Rot; public float Outline; }
+        class MmItem { public TextAlignmentOptions? Al; public TextMeshProUGUI Label; public Paint Ink; public float Size; public bool Auto; public Vector3 Scale; public Quaternion Rot; public float Outline; }
         readonly List<MmItem> _mmItems = new();
         readonly List<Image> _mmBoxes = new();
         readonly HashSet<IntPtr> _mmOwned = new();
@@ -1612,6 +1612,10 @@ namespace HeroSkins
                 float size = it.Size * Mathf.Clamp(def.TextScale, 0.5f, 3f);
                 if (it.Label.enableAutoSizing) it.Label.enableAutoSizing = false;
                 if (Math.Abs(it.Label.fontSize - size) > 0.01f) it.Label.fontSize = size;
+                if (it.Al == null) it.Al = it.Label.alignment;
+                var al = string.Equals(def.Align, "right", StringComparison.OrdinalIgnoreCase) ? TextAlignmentOptions.Right
+                       : string.Equals(def.Align, "center", StringComparison.OrdinalIgnoreCase) ? TextAlignmentOptions.Center : it.Al.Value;
+                if (it.Label.alignment != al) it.Label.alignment = al;
                 if (it.Label.enableWordWrapping) it.Label.enableWordWrapping = false;
                 if (it.Label.overflowMode != TextOverflowModes.Overflow) it.Label.overflowMode = TextOverflowModes.Overflow;
                 var tr = it.Label.transform;
@@ -1699,6 +1703,7 @@ namespace HeroSkins
             {
                 if (it.Label == null) continue;
                 if (it.Size > 0) { it.Label.fontSize = it.Size; it.Label.enableAutoSizing = it.Auto; }
+                if (it.Al != null) it.Label.alignment = it.Al.Value;
                 it.Label.transform.localScale = it.Scale;
                 it.Label.transform.localRotation = it.Rot;
                 it.Outline = -1;
