@@ -23,6 +23,7 @@ namespace HeroSkins
         internal const string SearchVoice = "Voice", SearchKeyboard = "On-screen keyboard", SearchTyping = "Typing only";
         internal static ConfigEntry<bool> OneSection;
         internal static ConfigEntry<string> ShownStyles;
+        internal static ConfigEntry<bool> StockInPicker, StockGameplay, GHLarpOffByUs;
         internal static string StylesDir;
         internal static string ConfigPath;
         static ConfigFile _cfg;
@@ -55,6 +56,9 @@ namespace HeroSkins
             Style = Config.Bind("General", "Style", "gh3",
                 "Active menu style id (a folder name under BepInEx/plugins/HeroSkins/Styles), or 'off' for stock Clone Hero. " +
                 "Built-in: gh1, gh2, gh3, ghwt, gh5, ghwor, ghlive, rb1, rb2, rb3, rb4. You can also cycle in-game with the hotkeys below.");
+            StockInPicker = Config.Bind("General", "StockInPicker", true, "Offer stock Clone Hero as the last choice when cycling styles with the hotkeys.");
+            StockGameplay = Config.Bind("GHLarp", "StockGameplay", true, "With the stock style, also turn GHLarp off so gameplay is stock Clone Hero too (after a restart). Picking a style again turns it back on.");
+            GHLarpOffByUs = Config.Bind("GHLarp", "TurnedOffForStock", false, "Set by the mod while it has GHLarp turned off for the stock style. Leave it alone.");
             ShownStyles = Config.Bind("General", "ShownStyles", "gh3, ghlive, rb4",
                 "Styles the F6/F7 hotkeys cycle through, left to right (style folder names, comma separated). Leave empty to show every style folder.");
             PrevKey = Config.Bind("Hotkeys", "PreviousStyle", "F6", "Key that switches to the previous style (F1-F12, A-Z, 0-9).");

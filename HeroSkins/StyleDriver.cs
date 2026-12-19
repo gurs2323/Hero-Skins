@@ -279,10 +279,12 @@ namespace HeroSkins
             ReloadStyles();   // pick up edits to style.json / new folders without restarting
             int count = _styles.Count;
             if (count == 0) return;
-            int cur = _active == null ? (dir > 0 ? -1 : 0) : _styles.FindIndex(s => s.Id == _active.Id);
+            // stock Clone Hero is one more stop after the last style
+            int slots = count + (Plugin.StockInPicker.Value ? 1 : 0);
+            int cur = _active == null ? (slots > count ? count : dir > 0 ? -1 : 0) : _styles.FindIndex(s => s.Id == _active.Id);
             if (cur < 0 && _active != null) cur = dir > 0 ? -1 : 0;
-            int next = ((cur + dir) % count + count) % count;
-            Select(_styles[next].Id, announce: true);
+            int next = ((cur + dir) % slots + slots) % slots;
+            Select(next >= count ? "off" : _styles[next].Id, announce: true);
         }
 
         [HideFromIl2Cpp]void Select(string id, bool announce)
@@ -330,18 +332,46 @@ namespace HeroSkins
 
                 var want = s?.GHLarpTheme;
                 if (!Plugin.SyncGHLarp.Value) { _ghlarpStatus = $"GHLarp sync is off  <alpha=#99>(theme stays {current})"; return; }
+                bool larpOn = true;
+                try { larpOn = node["enabled"]?.GetValue<bool>() ?? true; } catch { }
+                if (s == null)
+                {
+                    // Stock Clone Hero: GHLarp off too, so the highway, notes and HUD are the game's own.
+                    if (!Plugin.StockGameplay.Value) { _ghlarpStatus = $"Stock menus  <alpha=#99>(gameplay stays on GHLarp's {current})"; return; }
+                    if (larpOn)
+                    {
+                        node["enabled"] = false;
+                        Plugin.GHLarpOffByUs.Value = true;
+                        WriteGHLarp(cfg, node);
+                        Plugin.L.LogInfo("GHLarp turned off for stock Clone Hero.");
+                    }
+                    _ghlarpRestartNeeded = GHLarpSig(node) != _ghlarpLoadedSig;
+                    _ghlarpStatus = !_ghlarpRestartNeeded ? "Stock Clone Hero  <alpha=#99>(GHLarp off)"
+                        : $"Stock gameplay needs GHLarp turned off\nPress {Plugin.RestartKey.Value} to restart Clone Hero and use it";
+                    return;
+                }
+                bool backOn = false;
+                if (!larpOn && Plugin.GHLarpOffByUs.Value)
+                {
+                    node["enabled"] = true; backOn = true;
+                    Plugin.GHLarpOffByUs.Value = false;
+                    Plugin.L.LogInfo("GHLarp turned back on.");
+                }
                 if (string.IsNullOrWhiteSpace(want))
                 {
+                    if (backOn) WriteGHLarp(cfg, node);
+                    _ghlarpRestartNeeded = GHLarpSig(node) != _ghlarpLoadedSig;
                     _ghlarpStatus = $"GHLarp: no matching theme for this style  <alpha=#99>(staying on {current})";
                     return;
                 }
                 if (!Directory.Exists(Path.Combine(dir, "themes", want)))
                 {
+                    if (backOn) WriteGHLarp(cfg, node);
                     Plugin.L.LogWarning($"GHLarp theme '{want}' for {s.Name} isn't in ghlarp/themes; leaving GHLarp on '{current}'.");
                     _ghlarpStatus = $"GHLarp theme '{want}' not found  <alpha=#99>(staying on {current})";
                     return;
                 }
-                bool changed = false;
+                bool changed = backOn;
                 if (!string.Equals(current, want, StringComparison.Ordinal))
                 {
                     node["theme"] = want;
@@ -371,12 +401,7 @@ namespace HeroSkins
                     { hud["noteStreakText"] = s.GHLarpHud.StreakText; hudChanged = true; }
                     if (hudChanged) Plugin.L.LogInfo($"GHLarp HUD parts set for {s.Name}.");
                 }
-                if (changed || hudChanged)
-                {
-                    var tmp = cfg + ".ghms.tmp";
-                    File.WriteAllText(tmp, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-                    File.Move(tmp, cfg, overwrite: true);
-                }
+                if (changed || hudChanged) WriteGHLarp(cfg, node);
                 _ghlarpRestartNeeded = GHLarpSig(node) != _ghlarpLoadedSig;
                 Status(want);
             }
@@ -388,12 +413,22 @@ namespace HeroSkins
                     : $"GHLarp theme and HUD set to {theme}\nPress {Plugin.RestartKey.Value} to restart Clone Hero and use them";
         }
 
-        // GHLarp's view of the settings we control: theme, the five HUD switches and the streak text.
+        [HideFromIl2Cpp]
+        static void WriteGHLarp(string cfg, System.Text.Json.Nodes.JsonObject node)
+        {
+            var tmp = cfg + ".ghms.tmp";
+            File.WriteAllText(tmp, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, cfg, overwrite: true);
+        }
+
+        // GHLarp's view of the settings we control: on/off, theme, the five HUD switches and the streak text.
         [HideFromIl2Cpp]
         static string GHLarpSig(System.Text.Json.Nodes.JsonObject node)
         {
             var hud = node["hud"] as System.Text.Json.Nodes.JsonObject;
             string B(string k) { try { return hud?[k]?.GetValue<bool>().ToString() ?? "-"; } catch { return "?"; } }
+            string on = "True"; try { on = (node["enabled"]?.GetValue<bool>() ?? true).ToString(); } catch { }
+            if (on == "False") return "off";   // nothing else matters while GHLarp is off
             return string.Join("|", node["theme"]?.ToString() ?? "", B("rockMeter"), B("score"), B("starPower"), B("streak"), B("extraReadouts"), hud?["noteStreakText"]?.ToString() ?? "");
         }
 
@@ -2017,6 +2052,28 @@ namespace HeroSkins
             return card;
         }
 
+        // Stock Clone Hero's cell in the picker: your own picture at Styles/stock/logo.png, else its name in text.
+        [HideFromIl2Cpp]Texture2D StockLogo()
+        {
+            try
+            {
+                foreach (var file in new[] { "logo.png", "logo.jpg" })
+                {
+                    var path = Path.Combine(Path.GetDirectoryName(typeof(Plugin).Assembly.Location), "Styles", "stock", file);
+                    if (!File.Exists(path)) continue;
+                    var key = "stock|" + File.GetLastWriteTimeUtc(path).Ticks;
+                    if (_pickLogos.TryGetValue(key, out var t) && t != null) return t;
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    if (!ImageConversion.LoadImage(tex, File.ReadAllBytes(path), false)) continue;
+                    tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                    _pickLogos[key] = tex;
+                    return tex;
+                }
+            }
+            catch (Exception e) { Plugin.L.LogWarning($"Stock logo failed: {e.Message}"); }
+            return null;
+        }
+
         [HideFromIl2Cpp]void ShowOverlay()
         {
             try
@@ -2025,20 +2082,21 @@ namespace HeroSkins
                 if (_overlayRow == null) return;
                 for (int i = _overlayRow.childCount - 1; i >= 0; i--) Object.Destroy(_overlayRow.GetChild(i).gameObject);
 
-                int n = Math.Max(1, _styles.Count);
-                for (int i = 0; i < _styles.Count; i++)
+                bool stockCell = Plugin.StockInPicker.Value || _active == null;
+                int n = Math.Max(1, _styles.Count + (stockCell ? 1 : 0));
+                for (int i = 0; i < n; i++)
                 {
-                    var st = _styles[i]; bool on = st == _active;
-                    var cell = new GameObject("Cell " + st.Id, Il2CppType.Of<RectTransform>());
+                    var st = i < _styles.Count ? _styles[i] : null; bool on = st == _active;
+                    var cell = new GameObject("Cell " + (st?.Id ?? "stock"), Il2CppType.Of<RectTransform>());
                     var cr = cell.GetComponent<RectTransform>(); cr.SetParent(_overlayRow, false);
                     cr.anchorMin = new Vector2(i / (float)n, 0); cr.anchorMax = new Vector2((i + 1) / (float)n, 1);
                     cr.offsetMin = new Vector2(14, 0); cr.offsetMax = new Vector2(-14, 0);
                     var frame = cell.AddComponent<Image>();
                     frame.color = on ? new Color(1, 1, 1, 0.07f) : new Color(1, 1, 1, 0.02f);
                     frame.raycastTarget = false;
-                    if (on) { var ol = cell.AddComponent<Outline>(); ol.effectColor = StyleDef.ParseColor(st.Accent, Color.white); ol.effectDistance = new Vector2(4, -4); }
+                    if (on) { var ol = cell.AddComponent<Outline>(); ol.effectColor = StyleDef.ParseColor(st?.Accent, Color.white); ol.effectDistance = new Vector2(4, -4); }
 
-                    var tex = OverlayLogo(st);
+                    var tex = st == null ? StockLogo() : OverlayLogo(st);
                     if (tex != null)
                     {
                         var lg = new GameObject("Logo", Il2CppType.Of<RectTransform>());
@@ -2057,7 +2115,7 @@ namespace HeroSkins
                         var tg = new GameObject("Name", Il2CppType.Of<RectTransform>());
                         var tr = tg.GetComponent<RectTransform>(); tr.SetParent(cr, false);
                         tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one; tr.offsetMin = new Vector2(12, 12); tr.offsetMax = new Vector2(-12, -12);
-                        var tx = tg.AddComponent<TextMeshProUGUI>(); tx.font = _overlayText.font; tx.text = st.Name;
+                        var tx = tg.AddComponent<TextMeshProUGUI>(); tx.font = _overlayText.font; tx.text = st?.Name ?? "CLONE HERO\n<size=45%>stock look</size>"; tx.richText = true;
                         tx.enableAutoSizing = true; tx.fontSizeMin = 14; tx.fontSizeMax = 44; tx.alignment = TextAlignmentOptions.Center;
                         tx.color = on ? Color.white : new Color(1, 1, 1, 0.4f); tx.raycastTarget = false;
                     }

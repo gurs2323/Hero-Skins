@@ -23,7 +23,7 @@ namespace HeroSkinsStudio
         readonly Border _setlist = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true, Margin = new Thickness(0, 14, 0, 0) };
         readonly TextBlock _title = new() { Style = Ui.St("H1"), Margin = new Thickness(0) };
         readonly TextBlock _status = new() { Style = Ui.St("DimText"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        Button _save, _revert, _activate;
+        Button _save, _revert, _activate, _stock;
         readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
 
         public StylesPage()
@@ -47,7 +47,9 @@ namespace HeroSkinsStudio
             bar.Children.Add(_title);
             _status.Margin = new Thickness(0, 2, 0, 10);
             bar.Children.Add(_status);
-            bar.Children.Add(Ui.Hz(_save, _revert, _activate));
+            _stock = Ui.Btn("Use stock Clone Hero", UseStock);
+            _stock.ToolTip = "Turns the styles off: Clone Hero's own menus, and its own highway and HUD after a restart. Pick a style and click Use this style to come back.";
+            bar.Children.Add(Ui.Hz(_save, _revert, _activate, _stock));
             DockPanel.SetDock(bar, Dock.Top);
             editor.Children.Add(bar);
             editor.Children.Add(new ScrollViewer { Content = _form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
@@ -120,6 +122,9 @@ namespace HeroSkinsStudio
             _status.Text = _cur == null ? "" : _cur.Dirty ? "Unsaved changes" : _cur.Era;
             _save.IsEnabled = _revert.IsEnabled = _cur?.Dirty == true;
             _activate.IsEnabled = _cur != null && _cur.Id != ActiveId();
+            bool stock = string.Equals(ActiveId(), "off", StringComparison.OrdinalIgnoreCase);
+            _stock.IsEnabled = !stock;
+            _stock.Content = stock ? "Stock Clone Hero is in use" : "Use stock Clone Hero";
         }
 
         void Save()
@@ -141,10 +146,53 @@ namespace HeroSkinsStudio
             var cfg = new CfgFile(Paths.ModConfig);
             var e = cfg.Get("General", "Style");
             if (e == null) { MessageBox.Show("The mod's settings file has no Style entry yet. Start Clone Hero once with the mod installed."); return; }
-            cfg.Set(e, _cur.Id); cfg.Save();
+            cfg.Set(e, _cur.Id);
+            SetGhlarp(cfg, true);
+            cfg.Save();
             LoadList(_cur.Id);
             MessageBox.Show($"{_cur.Name} is now the menu style.\n\nGHLarp's gameplay theme switches with it; GHLarp only reads that when Clone Hero starts, so restart the game to see the new highway.",
                 "Style changed", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // Stock gameplay means GHLarp off. Done here too, so it holds from the game's very next start.
+        // Only turns GHLarp back on if it was turned off for stock (never one the user turned off themselves).
+        static void SetGhlarp(CfgFile cfg, bool on)
+        {
+            try
+            {
+                var flag = cfg.Get("GHLarp", "TurnedOffForStock");
+                var want = cfg.Get("GHLarp", "StockGameplay");
+                if (flag == null || !File.Exists(Paths.GhlarpConfig)) return;   // older mod, or no GHLarp: the mod handles it
+                if (!on && want != null && !string.Equals(want.Value, "true", StringComparison.OrdinalIgnoreCase)) return;
+                bool byUs = string.Equals(flag.Value, "true", StringComparison.OrdinalIgnoreCase);
+                if (on && !byUs) return;
+                if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Paths.GhlarpConfig)) is not System.Text.Json.Nodes.JsonObject node) return;
+                bool now = true; try { now = node["enabled"]?.GetValue<bool>() ?? true; } catch { }
+                if (now != on)
+                {
+                    node["enabled"] = on;
+                    var tmp = Paths.GhlarpConfig + ".ghms.tmp";
+                    File.WriteAllText(tmp, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                    File.Move(tmp, Paths.GhlarpConfig, true);
+                    if (!on) cfg.Set(flag, "true");
+                }
+                if (on) cfg.Set(flag, "false");
+            }
+            catch { }
+        }
+
+        void UseStock()
+        {
+            var cfg = new CfgFile(Paths.ModConfig);
+            var e = cfg.Get("General", "Style");
+            if (e == null) { MessageBox.Show("The mod's settings file has no Style entry yet. Start Clone Hero once with the mod installed."); return; }
+            cfg.Set(e, "off");
+            SetGhlarp(cfg, false);
+            cfg.Save();
+            LoadList(_cur?.Id);
+            UpdateBar();
+            MessageBox.Show("Clone Hero now uses its own stock menus.\n\nThe gameplay theme (GHLarp) is turned off with it, so the highway, notes and HUD are stock too; that part needs a restart of the game.\n\nTo come back, pick a style and click Use this style.",
+                "Stock Clone Hero", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         void RefreshListItem()

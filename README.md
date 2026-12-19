@@ -55,6 +55,10 @@ To change a style, open **Styles** in Studio, pick one, edit its colours or font
 
 ![The Styles page in Studio](docs/images/styles.png)
 
+### Stock Clone Hero
+
+Stock Clone Hero is the last choice when you cycle styles in the game, and **Use stock Clone Hero** on Studio's Styles page picks it too. It gives you the game's own menus and, after a restart, its own highway, notes and HUD (GHLarp is turned off while stock is in use and turned back on when you pick a style again). To show a picture for it in the style picker, put one at `BepInEx\plugins\HeroSkins\Styles\stock\logo.png`. Two settings control this: `StockInPicker` and `StockGameplay`.
+
 ### Your own background and main menu look
 
 Put a picture named `background.jpg` (or `.png`) in a style's folder under `BepInEx\plugins\HeroSkins\Styles` and that style uses it behind every menu instead of its painted background.
