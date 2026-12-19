@@ -1524,7 +1524,7 @@ namespace HeroSkins
         // game recolours the selected one's label; that is how we know which is selected. With a style's MainMenu
         // set: boxes hidden, labels in its two colours, the selected one bigger and leaning, with a banner picture
         // behind it whose ends keep their shape while the middle stretches to the word.
-        class MmItem { public TextAlignmentOptions? Al; public TextMeshProUGUI Label; public Paint Ink; public float Size; public bool Auto; public Vector3 Scale; public Quaternion Rot; public float Outline; }
+        class MmItem { public TextAlignmentOptions? Al; public Vector4? Margin; public TextMeshProUGUI Label; public Paint Ink; public float Size; public bool Auto; public Vector3 Scale; public Quaternion Rot; public float Outline; }
         readonly List<MmItem> _mmItems = new();
         readonly List<Image> _mmBoxes = new();
         readonly HashSet<IntPtr> _mmOwned = new();
@@ -1532,6 +1532,7 @@ namespace HeroSkins
         RectTransform _mmBanner;
         RawImage[] _mmParts;
         Quaternion? _mmRootRot;   // the options' own turn, while we hold them face on
+        RawImage _mmOver; Texture2D _mmOverTex; string _mmOverKey;
         RawImage _mmLogo; Texture2D _mmLogoTex; string _mmLogoKey; bool _mmLogoShown;
         Texture2D _mmTex; string _mmTexKey;
         bool _mmOn; int _mmVersion = -1; float _mmNextFind;
@@ -1542,7 +1543,7 @@ namespace HeroSkins
             var def = _active != null && Plugin.DoText.Value ? _active.MainMenu : null;
             if (_mmRoot == null || !_mmRoot)
             {
-                if (_mmItems.Count > 0 || _mmOn) { _mmItems.Clear(); _mmBoxes.Clear(); _mmOwned.Clear(); _mmBanner = null; _mmParts = null; _mmLogo = null; _mmLogoShown = false; _mmRootRot = null; _mmOn = false; }
+                if (_mmItems.Count > 0 || _mmOn) { _mmItems.Clear(); _mmBoxes.Clear(); _mmOwned.Clear(); _mmBanner = null; _mmParts = null; _mmLogo = null; _mmOver = null; _mmLogoShown = false; _mmRootRot = null; _mmOn = false; }
                 if (def == null || Time.unscaledTime < _mmNextFind) return;
                 _mmNextFind = Time.unscaledTime + 0.5f;
                 var go = GameObject.Find("Main Canvas/Main Menu/Main Options");
@@ -1567,6 +1568,7 @@ namespace HeroSkins
                 _mmLogoShown = false;
                 if (_mmBanner != null && _mmBanner && _mmBanner.gameObject.activeSelf) _mmBanner.gameObject.SetActive(false);
                 if (_mmLogo != null && _mmLogo && _mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(false);
+                if (_mmOver != null && _mmOver && _mmOver.gameObject.activeSelf) _mmOver.gameObject.SetActive(false);
                 return;
             }
             _mmOn = true;
@@ -1616,6 +1618,10 @@ namespace HeroSkins
                 var al = string.Equals(def.Align, "right", StringComparison.OrdinalIgnoreCase) ? TextAlignmentOptions.Right
                        : string.Equals(def.Align, "center", StringComparison.OrdinalIgnoreCase) ? TextAlignmentOptions.Center : it.Al.Value;
                 if (it.Label.alignment != al) it.Label.alignment = al;
+                if (it.Margin == null) it.Margin = it.Label.margin;
+                var mg = it.Margin.Value;
+                if (al == TextAlignmentOptions.Right) mg.z += def.Inset; else mg.x += def.Inset;
+                if (it.Label.margin != mg) it.Label.margin = mg;
                 if (it.Label.enableWordWrapping) it.Label.enableWordWrapping = false;
                 if (it.Label.overflowMode != TextOverflowModes.Overflow) it.Label.overflowMode = TextOverflowModes.Overflow;
                 var tr = it.Label.transform;
@@ -1704,6 +1710,7 @@ namespace HeroSkins
                 if (it.Label == null) continue;
                 if (it.Size > 0) { it.Label.fontSize = it.Size; it.Label.enableAutoSizing = it.Auto; }
                 if (it.Al != null) it.Label.alignment = it.Al.Value;
+                if (it.Margin != null) it.Label.margin = it.Margin.Value;
                 it.Label.transform.localScale = it.Scale;
                 it.Label.transform.localRotation = it.Rot;
                 it.Outline = -1;
@@ -1711,6 +1718,7 @@ namespace HeroSkins
             foreach (var b in _mmBoxes) if (b != null) b.enabled = true;
             if (_mmBanner != null && _mmBanner) _mmBanner.gameObject.SetActive(false);
             if (_mmLogo != null && _mmLogo) _mmLogo.gameObject.SetActive(false);
+            if (_mmOver != null && _mmOver) _mmOver.gameObject.SetActive(false);
             _mmLogoShown = false;
             if (_mmRootRot != null) { if (_mmRoot != null && _mmRoot) _mmRoot.localRotation = _mmRootRot.Value; _mmRootRot = null; }
         }
@@ -1761,8 +1769,30 @@ namespace HeroSkins
                         tex = _mmLogoTex;
                     }
                 }
+                Texture2D over = null;
+                if (!string.IsNullOrEmpty(def.Overlay) && _active?.Folder != null)
+                {
+                    var path = Path.Combine(_active.Folder, def.Overlay);
+                    if (File.Exists(path))
+                    {
+                        var key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+                        if (key != _mmOverKey)
+                        {
+                            _mmOverKey = key; _mmOverTex = null;
+                            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                            if (ImageConversion.LoadImage(t, File.ReadAllBytes(path), true))
+                            {
+                                t.name = "GHMS menu overlay"; t.wrapMode = TextureWrapMode.Clamp; t.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                                _mmOverTex = t;
+                                Plugin.L.LogInfo($"Using {path}");
+                            }
+                        }
+                        over = _mmOverTex;
+                    }
+                }
+                RectTransform screen = null;
                 MmItem top = null;
-                if (tex != null)
+                if (tex != null || over != null)
                     foreach (var it in _mmItems)
                     {
                         if (it.Label == null || !it.Label.gameObject.activeInHierarchy || it.Label.color.a < 0.05f) continue;
@@ -1776,14 +1806,45 @@ namespace HeroSkins
                     var crt = canvas != null ? canvas.GetComponent<RectTransform>() : null;
                     if (crt != null)
                     {
-                        var left = crt.InverseTransformPoint(top.Label.transform.TransformPoint(new Vector3(tb.min.x, tb.center.y, 0)));
+                        screen = crt;
+                        var box = top.Label.rectTransform.rect;
+                        var left = crt.InverseTransformPoint(top.Label.transform.TransformPoint(new Vector3(box.xMin, box.center.y, 0)));
                         if (left.x < crt.rect.xMin || left.x > crt.rect.xMax) top = null;
                     }
                 }
                 if (top == null || tb.size.x <= 1f)
                 {
                     if (_mmLogo != null && _mmLogo && _mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(false);
+                    if (_mmOver != null && _mmOver && _mmOver.gameObject.activeSelf) _mmOver.gameObject.SetActive(false);
                     _mmLogoShown = false;
+                    return;
+                }
+                // the full-screen picture, behind everything else on the main menu
+                if (over != null && screen != null)
+                {
+                    if (_mmOver == null || !_mmOver)
+                    {
+                        var go = new GameObject("GHMS menu overlay");
+                        var r = go.AddComponent<RectTransform>();
+                        r.SetParent(_mmRoot.parent ?? _mmRoot, false);
+                        r.SetAsFirstSibling();
+                        _mmOver = go.AddComponent<RawImage>();
+                        _mmOver.raycastTarget = false;
+                    }
+                    if (!_mmOver.gameObject.activeSelf) _mmOver.gameObject.SetActive(true);
+                    if (_mmOver.texture != over) _mmOver.texture = over;
+                    var ot = _mmOver.rectTransform;
+                    var pl = ot.parent != null ? ot.parent.lossyScale : Vector3.one; var sl = screen.lossyScale;
+                    ot.sizeDelta = screen.rect.size;
+                    ot.position = screen.TransformPoint(screen.rect.center);
+                    ot.rotation = screen.rotation;
+                    ot.localScale = new Vector3(pl.x != 0 ? sl.x / pl.x : 1f, pl.y != 0 ? sl.y / pl.y : 1f, 1f);
+                }
+                else if (_mmOver != null && _mmOver && _mmOver.gameObject.activeSelf) _mmOver.gameObject.SetActive(false);
+                if (tex == null)
+                {
+                    if (_mmLogo != null && _mmLogo && _mmLogo.gameObject.activeSelf) _mmLogo.gameObject.SetActive(false);
+                    _mmLogoShown = true;   // the picture replaces the centred logo
                     return;
                 }
                 if (_mmLogo == null || !_mmLogo)
