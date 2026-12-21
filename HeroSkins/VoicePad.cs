@@ -13,7 +13,7 @@ namespace HeroSkins
     /// <summary>
     /// The on-screen keyboard of the search box, for searching with only a guitar or gamepad in hand. When Search is
     /// set to "On-screen keyboard", the box grows a grid of letters: the strum bar moves along it, Green picks, Red
-    /// deletes, Yellow is a space, Orange jumps a row, Blue changes what is searched (anything, song, artist, album, genre). The microphone isn't used in this mode. For that, Clone Hero closes its box as it does on Enter (so the song list gets its buttons back), and the
+    /// exits, Yellow is a space, Orange jumps a row, Blue changes what is searched (anything, song, artist, album, genre). The microphone isn't used in this mode. For that, Clone Hero closes its box as it does on Enter (so the song list gets its buttons back), and the
     /// box is then shown again with its own typing switched off: the list's buttons come to us instead.
     /// </summary>
     internal static partial class Voice
@@ -87,7 +87,7 @@ namespace HeroSkins
                         break;
                     case "yellow": Type(' '); break;
                     case "blue": _type = (_type + 1) % (Types.Length + 1); Find(); break;
-                    case "red": if (_typed.Length == 0) { ClosePad(); return false; } Delete(); break;
+                    case "red": ClosePad(); return false;   // exits, staying on the song found; DELETE on the keyboard takes a letter back
                 }
                 DrawPad();
             }
@@ -262,7 +262,7 @@ namespace HeroSkins
                 if (i % Cols == Cols - 1) sb.Append('\n');
             }
             Cell(sb, " SPACE ", _key == KeySpace); Cell(sb, "DELETE ", _key == KeyDelete); Cell(sb, " DONE  ", _key == KeyDone);
-            sb.Append("</mspace>\n<size=54%>\n<color=#5CD65C>GREEN</color> pick    <color=#FF5A5A>RED</color> delete    <color=#FFD21E>YELLOW</color> space    <color=#FF9A3C>ORANGE</color> next row    <color=#5AA8FF>BLUE</color> search for</size>");
+            sb.Append("</mspace>\n<size=54%>\n<color=#5CD65C>GREEN</color> pick    <color=#FF5A5A>RED</color> exit    <color=#FFD21E>YELLOW</color> space    <color=#FF9A3C>ORANGE</color> next row    <color=#5AA8FF>BLUE</color> search for</size>");
             _grid.text = sb.ToString();
         }
 

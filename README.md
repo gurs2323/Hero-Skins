@@ -152,10 +152,10 @@ The **Search** button in the song list (blue) can work three ways. Pick one with
 | Orange | Jump down a row |
 | Green | Pick the letter |
 | Yellow | Space |
-| Red | Delete; with nothing spelled, close |
+| Red | Exit the keyboard |
 | Blue | Change what is searched: Anything, Song, Artist, Album, Genre |
 
-Pick **DONE** (or Red on an empty box) to close it and stay on the song you found. With Artist, Album or Genre chosen, the list is also sorted that way, so everything that matches sits together.
+Press Red (or pick **DONE**) to close it and stay on the song you found. With Artist, Album or Genre chosen, the list is also sorted that way, so everything that matches sits together.
 
 **Voice.** The box listens for a few seconds instead:
 
