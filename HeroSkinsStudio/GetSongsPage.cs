@@ -36,6 +36,7 @@ namespace HeroSkinsStudio
         string _lastQuery = "*";
         int _page = 1, _found;
         CancellationTokenSource _busy;
+        CancellationTokenSource _search;   // the search in flight; a new search replaces it
         bool _loaded;
 
 
@@ -90,7 +91,7 @@ namespace HeroSkinsStudio
             side.Children.Add(Ui.Dim("After adding, scan songs in Clone Hero (Settings) or restart it to see them."));
             side.Children.Add(Ui.H2("Activity"));
             side.Children.Add(_log);
-            side.Children.Add(Ui.Hz(Ui.Btn("Stop", () => _busy?.Cancel())));
+            side.Children.Add(Ui.Hz(Ui.Btn("Stop", () => { _busy?.Cancel(); _search?.Cancel(); })));
             var sideBorder = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Margin = new Thickness(16, 0, 0, 0),
                 Child = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
             Grid.SetColumn(sideBorder, 1);
@@ -142,14 +143,16 @@ namespace HeroSkinsStudio
 
         async Task DoSearch(string text, bool more)
         {
-            if (_busy != null) { Log("Still working on the last step. Press Stop to cancel it."); return; }
-            _busy = new CancellationTokenSource();
+            // A new search replaces the one still running (the list of recent charts loaded at launch, say).
+            if (_search != null) { if (more) return; _search.Cancel(); }
+            var mine = _search = new CancellationTokenSource();
             try
             {
                 if (!more) { _lastQuery = string.IsNullOrWhiteSpace(text) ? "*" : text.Trim(); _page = 1; }
                 else _page++;
                 _count.Text = "Searching…";
-                var (charts, found) = await ChartLibrary.Search(_lastQuery, _page, _busy.Token);
+                var (charts, found) = await ChartLibrary.Search(_lastQuery, _page, mine.Token);
+                if (_search != mine) return;
                 if (!more) _results.Clear();
                 foreach (var c in charts) { Library.MarkCopies(c); _results.Add(c); }
                 _found = found;
@@ -157,9 +160,9 @@ namespace HeroSkinsStudio
                 _more.Visibility = _results.Count < found && charts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (!more && _results.Count > 0) _grid.ScrollIntoView(_results[0]);
             }
-            catch (OperationCanceledException) { _count.Text = "Search stopped."; if (more) _page--; }
-            catch (Exception e) { _count.Text = "Search failed: " + e.Message; if (more) _page--; }
-            finally { _busy = null; }
+            catch (OperationCanceledException) { if (_search == mine) { _count.Text = "Search stopped."; if (more) _page--; } }
+            catch (Exception e) { if (_search == mine) { _count.Text = "Search failed: " + e.Message; if (more) _page--; } }
+            finally { if (_search == mine) _search = null; }
         }
 
         // ---- selection panel ------------------------------------------------------------------------------------
